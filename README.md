@@ -40,7 +40,7 @@ Create a new **Web Service** from this repository and configure it as follows:
 
 | Setting | Value |
 | --- | --- |
-| Build Command | `uv sync --frozen && uv cache prune --ci` |
+| Build Command | `uv sync --frozen && uv run rag.py && uv cache prune --ci` |
 | Start Command | `uv run app.py` |
 
 In Render's **Environment** settings, add:
@@ -48,6 +48,8 @@ In Render's **Environment** settings, add:
 ```env
 OPENAI_API_KEY=your_api_key_here
 ```
+
+The build command runs `rag.py` to build the search index, because `data/` is git-ignored and is not deployed. Without this step the twin has no knowledge to answer from. The key must therefore be available at build time, which Render's environment variables are.
 
 Before deploying, make sure the Gradio app listens on Render's host and assigned port:
 
