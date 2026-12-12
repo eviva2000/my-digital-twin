@@ -47,5 +47,7 @@ daily work easier.
 
 ## Contact
 
-The best way to reach me is by email: arjomandielaheh@gmail.com. I am also on
-LinkedIn and GitHub.
+The best way to reach me is by email: arjomandielaheh@gmail.com.
+
+- LinkedIn: https://www.linkedin.com/in/elaheharjomandi/
+- GitHub: https://github.com/eviva2000 (my code and side projects)

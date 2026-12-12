@@ -1,5 +1,7 @@
 # Side Projects
 
+My code and side projects are on GitHub: https://github.com/eviva2000
+
 ## DevStash — AI-Assisted Developer Knowledge Hub
 
 A platform for organizing and retrieving developer knowledge.

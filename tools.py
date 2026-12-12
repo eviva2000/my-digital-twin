@@ -13,14 +13,23 @@ pushover_url = "https://api.pushover.net/1/messages.json"
 
 
 def push(text):
-    requests.post(
-        pushover_url,
-        data={
-            "token": pushover_token,
-            "user": pushover_user,
-            "message": text,
-        },
-    )
+    if not pushover_token or not pushover_user:
+        print("Pushover not configured: set PUSHOVER_USER and PUSHOVER_TOKEN, then restart", flush=True)
+        return
+    try:
+        response = requests.post(
+            pushover_url,
+            data={
+                "token": pushover_token,
+                "user": pushover_user,
+                "message": text,
+            },
+            timeout=10,
+        )
+        if response.status_code != 200:
+            print(f"Pushover failed ({response.status_code}): {response.text}", flush=True)
+    except requests.RequestException as error:
+        print(f"Pushover request error: {error}", flush=True)
 
 
 def record_user_details(email, name="Name not provided", notes="not provided"):
