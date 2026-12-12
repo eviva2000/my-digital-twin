@@ -89,13 +89,28 @@ def ingest() -> dict[str, int]:
     return {"chunks": len(documents), "sources": len(_iter_sources())}
 
 
+_index_cache: tuple[np.ndarray, list[dict[str, str]]] | None = None
+_index_mtimes: tuple[float, float] | None = None
+
+
 def _load_index() -> tuple[np.ndarray, list[dict[str, str]]]:
-    """Load the embeddings matrix and chunk metadata from disk."""
-    if not EMBEDDINGS_PATH.exists() or not METADATA_PATH.exists():
+    """Return the embeddings matrix and chunk metadata, cached in memory.
+
+    The files are read from disk only when they change (checked by modification
+    time), so rebuilding the index with ``uv run rag.py`` is picked up without
+    restarting the app.
+    """
+    global _index_cache, _index_mtimes
+    try:
+        mtimes = (EMBEDDINGS_PATH.stat().st_mtime, METADATA_PATH.stat().st_mtime)
+    except FileNotFoundError:
         return np.empty((0, 0), dtype=np.float32), []
-    embeddings = np.load(EMBEDDINGS_PATH)
-    metadata = json.loads(METADATA_PATH.read_text(encoding="utf-8"))
-    return embeddings, metadata
+
+    if _index_cache is None or mtimes != _index_mtimes:
+        embeddings = np.load(EMBEDDINGS_PATH)
+        metadata = json.loads(METADATA_PATH.read_text(encoding="utf-8"))
+        _index_cache, _index_mtimes = (embeddings, metadata), mtimes
+    return _index_cache
 
 
 def search_profile(query: str, top_k: int = TOP_K) -> list[dict[str, str]]:
