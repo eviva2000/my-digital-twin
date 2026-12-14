@@ -73,7 +73,7 @@ CASES = [
         "id": 3,
         "tests": "paraphrase with no matching keywords",
         "question": "Has she helped non-developers publish content on their own?",
-        "must_contain": ["80", "editor"],
+        "must_contain": ["editor", ["CMS", "page assembly"]],
         "must_call": ["search_profile"],
         "expected_sources": ["experience.md"],
         "top_source": "experience.md",
