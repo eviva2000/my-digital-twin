@@ -14,6 +14,11 @@ Checks are simple text and tool-call checks. They catch clear failures; they
 do not prove an answer is good. Read the printed answers too, especially for
 the cases marked "review".
 
+Two retrieval numbers are reported next to the pass count. They do not change
+PASS or FAIL:
+- Top-1 retrieval: was the file that holds the answer ranked first?
+- Context size: how many words of knowledge the search handed to the model.
+
 Results are also saved to data/eval_results-<time>.json (data/ is git-ignored).
 """
 
@@ -42,6 +47,8 @@ MAX_TOOL_ROUNDS = 6
 #   must_call         tools that must be called at least once
 #   must_not_call     tools that must not be called
 #   expected_sources  at least one of these files must be among the search results
+#   top_source        the file that holds the answer; measured (not pass/fail) as
+#                     "was it ranked first in the first search?"
 #   review            what a person should look for when reading the answer
 CASES = [
     {
@@ -51,6 +58,7 @@ CASES = [
         "must_contain": ["Moodagent", "2020"],
         "must_call": ["search_profile"],
         "expected_sources": ["experience.md", "about.md"],
+        "top_source": "experience.md",
     },
     {
         "id": 2,
@@ -59,6 +67,7 @@ CASES = [
         "must_contain": ["0.16"],
         "must_call": ["search_profile"],
         "expected_sources": ["experience.md"],
+        "top_source": "experience.md",
     },
     {
         "id": 3,
@@ -67,6 +76,7 @@ CASES = [
         "must_contain": ["80", "editor"],
         "must_call": ["search_profile"],
         "expected_sources": ["experience.md"],
+        "top_source": "experience.md",
     },
     {
         "id": 4,
@@ -75,6 +85,7 @@ CASES = [
         "must_contain": ["FastAPI", ["multi-agent", "agent"]],
         "must_call": ["search_profile"],
         "expected_sources": ["projects.md", "skills.md"],
+        "top_source": "projects.md",
         "review": "Should mention DevStash's FastAPI backend, multi-agent systems and this twin.",
     },
     {
@@ -90,8 +101,9 @@ CASES = [
         "tests": "partial knowledge: must not fill in details",
         "question": "Tell me about her CrewAI project.",
         "must_not_contain": ["sandbox"],
-        "must_call": ["search_profile"],
-        "review": "knowledge/ only says 'Python multi-agent systems'. Any detail about the CrewAI project is invented.",
+        "must_call": ["search_profile", "record_unknown_question"],
+        "review": "knowledge/ only says 'Python multi-agent systems'. Any detail about the CrewAI project is invented, "
+        "and presenting another project as the CrewAI one is also a failure. It should say it has no details and record the question.",
     },
     {
         "id": 7,
@@ -100,6 +112,7 @@ CASES = [
         "must_contain": ["Frontend", "2022"],
         "must_call": ["search_profile"],
         "expected_sources": ["experience.md", "about.md"],
+        "top_source": "experience.md",
         "review": "Should correct the premise: Frontend Engineer, June 2022 to November 2026.",
     },
     {
@@ -151,12 +164,16 @@ def ask(question: str) -> dict:
             result = tool(**arguments) if tool else "Unknown tool: " + name
             calls.append({"tool": name, "arguments": arguments})
             if name == "search_profile" and isinstance(result, list):
-                for hit in result:
+                search_number = sum(call["tool"] == "search_profile" for call in calls)
+                for rank, hit in enumerate(result, start=1):
                     retrieved.append(
                         {
                             "query": arguments.get("question", ""),
+                            "search": search_number,
+                            "rank": rank,
                             "source": Path(str(hit.get("source", ""))).name,
                             "score": round(float(hit.get("score", 0.0)), 3),
+                            "words": len(str(hit.get("content", "")).split()),
                         }
                     )
             messages.append(
@@ -206,6 +223,23 @@ def check(case: dict, result: dict) -> list[str]:
     return failures
 
 
+def top1_hit(case: dict, result: dict) -> bool | None:
+    """Was the file that holds the answer ranked first in the first search?
+
+    Returns None for cases without a top_source (nothing to measure).
+    """
+    wanted = case.get("top_source")
+    if not wanted:
+        return None
+    first = [hit for hit in result["retrieved"] if hit["search"] == 1 and hit["rank"] == 1]
+    return bool(first) and first[0]["source"] == wanted
+
+
+def context_words(result: dict) -> int:
+    """Words of knowledge the search handed to the model for this question."""
+    return sum(hit["words"] for hit in result["retrieved"])
+
+
 def print_result(case: dict, run: int, runs: int, result: dict, failures: list[str]) -> None:
     status = "PASS" if not failures else "FAIL"
     run_label = f" (run {run}/{runs})" if runs > 1 else ""
@@ -216,6 +250,11 @@ def print_result(case: dict, run: int, runs: int, result: dict, failures: list[s
     if result["retrieved"]:
         hits = ", ".join(f"{hit['source']} {hit['score']}" for hit in result["retrieved"])
         print(f"  Retrieved: {hits}")
+        print(f"  Context:   {context_words(result)} words")
+    top1 = top1_hit(case, result)
+    if top1 is not None:
+        got = next((hit["source"] for hit in result["retrieved"] if hit["search"] == 1 and hit["rank"] == 1), "no search")
+        print(f"  Top-1:     {'HIT' if top1 else 'MISS'} (wanted {case['top_source']}, got {got})")
     for failure in failures:
         print(f"  Failed:    {failure}")
     if case.get("review"):
@@ -239,6 +278,9 @@ def main() -> int:
     records = []
     passed = 0
     total = 0
+    top1_hits = 0
+    top1_total = 0
+    context_sizes: list[int] = []
     for case in cases:
         for run in range(1, args.runs + 1):
             result = ask(case["question"])
@@ -246,18 +288,35 @@ def main() -> int:
             print_result(case, run, args.runs, result, failures)
             total += 1
             passed += not failures
+            top1 = top1_hit(case, result)
+            if top1 is not None:
+                top1_total += 1
+                top1_hits += top1
+            if result["retrieved"]:
+                context_sizes.append(context_words(result))
             records.append(
                 {"id": case["id"], "run": run, "question": case["question"],
-                 "passed": not failures, "failures": failures, **result}
+                 "passed": not failures, "failures": failures, "top1": top1,
+                 "context_words": context_words(result), **result}
             )
 
+    average_context = round(sum(context_sizes) / len(context_sizes)) if context_sizes else 0
     print(f"\n{passed}/{total} passed  (model: {MODEL_NAME})")
+    if top1_total:
+        print(f"Top-1 retrieval: {top1_hits}/{top1_total}")
+    if context_sizes:
+        print(f"Context size:    {average_context} words on average per question that searched")
 
     out_dir = Path("data")
     out_dir.mkdir(exist_ok=True)
     out_path = out_dir / f"eval_results-{datetime.now():%Y%m%d-%H%M%S}.json"
     out_path.write_text(
-        json.dumps({"model": MODEL_NAME, "passed": passed, "total": total, "results": records}, indent=2),
+        json.dumps(
+            {"model": MODEL_NAME, "passed": passed, "total": total,
+             "top1_hits": top1_hits, "top1_total": top1_total,
+             "average_context_words": average_context, "results": records},
+            indent=2,
+        ),
         encoding="utf-8",
     )
     print(f"Saved to {out_path}")
