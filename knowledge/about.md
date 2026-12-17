@@ -43,7 +43,7 @@ daily work easier.
 
 - I collaborate directly with designers, content editors, backend engineers and product stakeholders.
 - I scope solutions from user feedback and business needs, then carry them from implementation through release.
-- I have worked in shared, multi-brand codebases and built internal tools that let editorial teams work independently.
+- I have worked in shared, multi-brand codebases and built a CMS-driven page assembly system that lets more than 10 non-technical content editors publish pages on their own, without a developer.
 
 ## Contact
 

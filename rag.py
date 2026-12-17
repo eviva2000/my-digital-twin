@@ -25,9 +25,12 @@ EMBEDDINGS_PATH = INDEX_DIR / "rag_index.npy"
 METADATA_PATH = INDEX_DIR / "rag_index.json"
 
 EMBEDDING_MODEL = "text-embedding-3-small"
-CHUNK_SIZE = 800
-CHUNK_OVERLAP = 150
-TOP_K = 4
+# Documents are split at "## " headings. A section longer than CHUNK_SIZE
+# words is split further at paragraph and bullet boundaries, and every piece
+# keeps its heading. Keep this above the longest section: in the eval, splitting
+# a section let its pieces fill the top results and push other jobs out.
+CHUNK_SIZE = 300
+TOP_K = 3
 
 _client: OpenAI | None = None
 
@@ -39,17 +42,65 @@ def _openai() -> OpenAI:
     return _client
 
 
+def _split_blocks(text: str) -> list[str]:
+    """Group paragraphs and bullets into pieces of at most CHUNK_SIZE words.
+
+    A block is never cut, so one block longer than CHUNK_SIZE stays whole.
+    """
+    # A blank line or a bullet starts a new block; any other line continues
+    # the current one (a wrapped paragraph or bullet).
+    blocks: list[str] = []
+    new_block = True
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            new_block = True
+            continue
+        if new_block or stripped.startswith(("- ", "* ")):
+            blocks.append(stripped)
+        else:
+            blocks[-1] += " " + stripped
+        new_block = False
+    pieces: list[list[str]] = [[]]
+    for block in blocks:
+        size = sum(len(b.split()) for b in pieces[-1])
+        if pieces[-1] and size + len(block.split()) > CHUNK_SIZE:
+            pieces.append([])
+        pieces[-1].append(block)
+    return ["\n".join(piece) for piece in pieces if piece]
+
+
+def _sections(text: str) -> list[tuple[str, str]]:
+    """Split markdown at "## " headings into (heading, body) pairs.
+
+    Text before the first "## " heading becomes a section with an empty
+    heading. The "# " document title is returned separately by _chunk.
+    """
+    sections: list[tuple[str, list[str]]] = [("", [])]
+    for line in text.splitlines():
+        if line.startswith("## "):
+            sections.append((line[3:].strip(), []))
+        elif line.startswith("# "):
+            continue
+        else:
+            sections[-1][1].append(line)
+    return [(heading, "\n".join(body).strip()) for heading, body in sections]
+
+
 def _chunk(text: str) -> list[str]:
-    """Split text into overlapping, word-bounded chunks."""
-    words = text.split()
-    if not words:
-        return []
+    """Split a document into one chunk per "## " section.
+
+    Each chunk starts with the document title and its section heading, so a
+    fact such as a number keeps the job or project it belongs to.
+    """
+    title = next((line[2:].strip() for line in text.splitlines() if line.startswith("# ")), "")
     chunks: list[str] = []
-    step = max(1, CHUNK_SIZE - CHUNK_OVERLAP)
-    for start in range(0, len(words), step):
-        chunk = " ".join(words[start : start + CHUNK_SIZE]).strip()
-        if chunk:
-            chunks.append(chunk)
+    for heading, body in _sections(text):
+        if not body:
+            continue
+        label = " > ".join(part for part in (title, heading) if part)
+        for piece in _split_blocks(body) if len(body.split()) > CHUNK_SIZE else [body]:
+            chunks.append(f"{label}\n\n{piece}" if label else piece)
     return chunks
 
 

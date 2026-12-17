@@ -75,7 +75,7 @@ CASES = [
         "question": "Has she helped non-developers publish content on their own?",
         "must_contain": ["editor", ["CMS", "page assembly"]],
         "must_call": ["search_profile"],
-        "expected_sources": ["experience.md"],
+        "expected_sources": ["experience.md", "about.md"],
         "top_source": "experience.md",
     },
     {
